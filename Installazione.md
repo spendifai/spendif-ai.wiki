@@ -1,8 +1,10 @@
-# Spendify — Guida all'installazione
+# Spendif.ai — Guida all'installazione
 
-> Tre scenari coperti:
-> - **Mac** — installazione nativa (consigliata, massime prestazioni LLM)
-> - **Linux** — Docker con Ollama come container separato
+> Scenari coperti:
+> - **Mac One-Click** — installazione automatica (consigliata, zero configurazione)
+> - **Mac** — installazione manuale nativa (massime prestazioni LLM con llama.cpp)
+> - **Linux nativo** — installazione diretta con llama.cpp locale
+> - **Linux Docker** — Docker con Ollama come container separato (alternativa)
 > - **Windows** — Docker con llama.cpp server come container separato
 > - **One-liner** — installazione guidata da zero con Docker (opzione AI inclusa, consigliata per utenti non tecnici)
 
@@ -10,31 +12,66 @@
 
 ## Come funziona la configurazione LLM
 
-> **Il backend LLM, l'URL del server, le API key e il modello si configurano dall'app stessa** nella pagina ⚙️ **Impostazioni** — non in file di configurazione esterni.
+> **Il backend LLM, l'URL del server, le API key e il modello si configurano dall'app stessa** nella pagina ⚙️ **Impostazioni** — non nel file `.env`.
+>
+> Il file `.env` contiene solo il percorso del database e della tassonomia.
 
-La configurazione viene salvata nel database (`user_settings`) e persiste tra i riavvii. Al primo avvio l'app usa Ollama su `localhost:11434` come default.
+La configurazione viene salvata nel database (`user_settings`) e persiste tra i riavvii. Al primo avvio l'app usa **llama.cpp** come backend di default — nessun servizio esterno necessario.
 
 ---
 
 ## ❓ Il modello LLM va scaricato prima di usare l'app?
 
-**Sì, una volta sola.** L'app non scarica i modelli automaticamente — il server LLM deve avere il modello disponibile prima di avviare operazioni che lo richiedono (categorizzazione, pulizia descrizioni).
+**No, con l'installazione one-click il modello viene scaricato automaticamente al primo avvio.** L'app rileva l'hardware (RAM, GPU, VRAM) e scarica il modello ottimale:
+
+| Memoria effettiva | Modello | Dimensione |
+|-------------------|---------|-----------|
+| 4 GB | Qwen2.5-1.5B | 1.1 GB |
+| 8 GB | Qwen2.5-3B | 2.1 GB |
+| 12 GB | Qwen2.5-7B | 4.7 GB |
+| 16+ GB | Gemma-3-12B | 6.8 GB |
+
+> **Come viene scelta la memoria effettiva?** Su Mac (Apple Silicon) la memoria è unificata, quindi coincide con la RAM. Su Linux/Windows con GPU dedicata (NVIDIA o AMD ROCm), il vincolo è la VRAM: l'app rileva la VRAM via `nvidia-smi` o `rocm-smi` e usa `min(RAM, VRAM)`. Se non viene rilevata nessuna GPU, usa la RAM di sistema.
 
 > **Nota:** l'app funziona anche senza LLM attivo. Import, ledger, regole, analisi e report sono sempre disponibili. Se il LLM non è raggiungibile, le transazioni ricevono categoria "Altro" e `to_review=True`.
 
 ---
 
-## 🍎 Mac — Installazione nativa
+## 🍎 Mac One-Click — Installazione automatica (consigliata)
+
+**Prerequisiti:** macOS 12+, Python 3.11+, connessione internet
+
+1. Scarica `install_spendifai.command` dal [repository](https://github.com/drake69/spendify)
+2. **Double-click** sul file in Finder
+3. Lo script:
+   - Verifica Python e installa `uv` (package manager)
+   - Scarica Spendif.ai in `~/Applications/Spendif.ai/`
+   - Installa tutte le dipendenze
+   - Rileva il tuo hardware (RAM, GPU, VRAM) e consiglia il modello LLM ottimale
+4. Al primo import, il modello viene scaricato automaticamente
+
+**Per avviare Spendif.ai ogni giorno:** double-click su `Spendif.ai.command` in `~/Applications/Spendif.ai/packaging/macos/`
+
+**HW minimo:** 4 GB RAM, Apple Silicon o Intel con AVX2. GPU Metal accelerata automaticamente.
+
+---
+
+## 🍎 Mac — Installazione manuale
 
 ### Perché nativa su Mac?
 
-Ollama su Mac usa l'accelerazione **Metal (Apple Silicon)** o **OpenCL (Intel)**. Dentro Docker questa accelerazione non è disponibile → inferenza 5-10x più lenta.
+llama.cpp su Mac usa l'accelerazione **Metal (Apple Silicon)** automaticamente. Dentro Docker questa accelerazione non è disponibile → inferenza 5-10x più lenta.
+
+### Prerequisiti
+
+- **Python >= 3.13** — verifica con `python3 --version`. Su macOS: `brew install python@3.13`
+- **Git**
 
 ### Step 1 — Clona il repository
 
 ```bash
-git clone https://github.com/drake69/spendify.git spendify
-cd spendify
+git clone https://github.com/drake69/spendify.git spendifai
+cd spendifai
 ```
 
 ### Step 2 — Installa uv
@@ -57,44 +94,146 @@ cp .env.example .env
 # Il file .env non richiede modifiche per un'installazione locale standard
 ```
 
-### Step 5 — Installa Ollama e scarica il modello
+### Step 5 — Scarica il modello LLM
+
+Il modello viene caricato direttamente da llama.cpp (integrato in Spendif.ai) — **nessun servizio esterno da installare**.
 
 ```bash
-# Installa Ollama (una tantum)
-brew install ollama
-# oppure scarica da https://ollama.com
+# Scarica un modello GGUF (una tantum)
+# Scegli in base alla RAM disponibile:
 
-# Avvia il server Ollama in background
-ollama serve &
+# RAM >= 16 GB (consigliato):
+uv run huggingface-cli download google/gemma-3-12b-it-GGUF gemma-3-12b-it-Q4_K_M.gguf \
+    --local-dir ~/.spendifai/models
 
-# Scarica il modello (una tantum — ~8 GB per gemma3:12b, ~2 GB per gemma3:4b)
-ollama pull gemma3:12b
-# Versione più leggera per Mac con RAM < 16 GB:
-# ollama pull gemma3:4b
+# RAM 8 GB:
+uv run huggingface-cli download Qwen/Qwen2.5-7B-Instruct-GGUF qwen2.5-7b-instruct-q4_k_m.gguf \
+    --local-dir ~/.spendifai/models
+
+# RAM 4-6 GB — Gemma 4 E2B (architettura recente, ottima per italiano):
+uv run huggingface-cli download unsloth/gemma-4-E2B-it-GGUF gemma-4-E2B-it-Q4_K_M.gguf \
+    --local-dir ~/.spendifai/models
+
+# RAM 4 GB — alternativa leggera:
+uv run huggingface-cli download Qwen/Qwen2.5-3B-Instruct-GGUF qwen2.5-3b-instruct-q4_k_m.gguf \
+    --local-dir ~/.spendifai/models
 ```
 
-> **Il modello viene scaricato una sola volta** in `~/.ollama/models/` e riutilizzato ad ogni avvio successivo.
+> **Il modello viene scaricato una sola volta** in `~/.spendifai/models/` e riutilizzato ad ogni avvio successivo. In alternativa, puoi scaricare il modello direttamente dall'app in ⚙️ Impostazioni → Scarica modello.
+
+> **Gemma 4 E2B:** richiede `llama-cpp-python` aggiornato. Se ottieni `unknown model architecture: 'gemma4'`, esegui: `uv pip install --upgrade llama-cpp-python`.
 
 ### Step 6 — Avvia l'app
 
 ```bash
+# Script di avvio (consigliato) — verifica prerequisiti, attiva il virtualenv e avvia
+./start.sh          # solo UI (default)
+./start.sh api      # solo REST API
+./start.sh all      # UI + API
+
+# Oppure manualmente
 uv run streamlit run app.py
 ```
 
 L'app è disponibile su **http://localhost:8501**
 
-### Step 7 — Configura il backend LLM nell'app
+### Step 7 — Verifica il backend LLM nell'app
 
 Vai su ⚙️ **Impostazioni** → sezione **Backend LLM**:
-- Backend: `Ollama (locale)`
-- URL: `http://localhost:11434`
-- Modello: `gemma3:12b` (o il modello che hai scaricato)
+- Backend: `llama.cpp (locale, zero-config)` ← già selezionato di default
+- Percorso modello: il file `.gguf` scaricato viene rilevato automaticamente
+
+> **Alternativa Ollama:** se preferisci Ollama, installalo (`brew install ollama`), scarica un modello (`ollama pull gemma3:12b`), e seleziona `Ollama (locale)` nelle impostazioni.
 
 ### Avvio rapido successivo
 
 ```bash
-ollama serve &          # se non è già in esecuzione
-uv run streamlit run app.py
+./start.sh              # nessun servizio da avviare — llama.cpp è integrato
+```
+
+---
+
+## 🐧 Linux — Installazione nativa
+
+Stessa procedura del Mac. llama.cpp supporta automaticamente GPU NVIDIA (CUDA) se i driver sono installati, e CPU con AVX2. Consigliata se vuoi evitare Docker.
+
+### Prerequisiti
+
+- **Python >= 3.13** — verifica con `python3 --version`. Su Ubuntu/Debian: `sudo add-apt-repository ppa:deadsnakes/ppa && sudo apt install python3.13 python3.13-venv`
+- **Git** — `sudo apt install git`
+- **curl** — `sudo apt install curl`
+
+### Step 1 — Clona il repository
+
+```bash
+git clone https://github.com/drake69/spendify.git spendifai
+cd spendifai
+```
+
+### Step 2 — Installa uv
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source ~/.bashrc   # oppure riapri il terminale
+```
+
+### Step 3 — Installa le dipendenze
+
+```bash
+uv sync
+```
+
+### Step 4 — Configura il file .env
+
+```bash
+cp .env.example .env
+# Il file .env non richiede modifiche per un'installazione locale standard
+```
+
+### Step 5 — Scarica il modello LLM
+
+```bash
+# Scarica un modello GGUF (una tantum — scegli in base alla RAM):
+
+# RAM >= 16 GB (consigliato):
+uv run huggingface-cli download google/gemma-3-12b-it-GGUF gemma-3-12b-it-Q4_K_M.gguf \
+    --local-dir ~/.spendifai/models
+
+# RAM 8 GB:
+uv run huggingface-cli download Qwen/Qwen2.5-7B-Instruct-GGUF qwen2.5-7b-instruct-q4_k_m.gguf \
+    --local-dir ~/.spendifai/models
+
+# RAM 4 GB:
+uv run huggingface-cli download Qwen/Qwen2.5-3B-Instruct-GGUF qwen2.5-3b-instruct-q4_k_m.gguf \
+    --local-dir ~/.spendifai/models
+```
+
+> **GPU su Linux:** llama.cpp usa automaticamente CUDA se i driver NVIDIA sono installati. Per GPU AMD (ROCm): `CMAKE_ARGS="-DGGML_HIPBLAS=on" uv pip install llama-cpp-python --upgrade` (richiede `rocm-dev` e `hipblas-dev`).
+
+> **Nota VRAM:** se scarichi manualmente, scegli il modello in base alla VRAM della GPU, non alla RAM di sistema. Al primo avvio automatico, Spendif.ai rileva la VRAM via `nvidia-smi` (NVIDIA) o `rocm-smi` (AMD) e scarica il modello appropriato.
+
+### Step 6 — Avvia l'app
+
+```bash
+./start.sh          # solo UI (default)
+./start.sh api      # solo REST API
+./start.sh all      # UI + API
+```
+
+L'app è disponibile su **http://localhost:8501**
+
+### Step 7 — Verifica il backend LLM nell'app
+
+Vai su ⚙️ **Impostazioni** → sezione **Backend LLM**:
+- Backend: `llama.cpp (locale, zero-config)` ← già selezionato di default
+- Percorso modello: rilevato automaticamente da `~/.spendifai/models/`
+
+> **Alternativa Ollama:** installa con `curl -fsSL https://ollama.com/install.sh | sh`, scarica un modello (`ollama pull gemma3:12b`), e seleziona `Ollama (locale)` nelle impostazioni.
+
+### Avvio rapido successivo
+
+```bash
+./start.sh              # nessun servizio da avviare
 ```
 
 ---
@@ -102,21 +241,21 @@ uv run streamlit run app.py
 ## 🐧 Linux — Docker con Ollama container
 
 Questa configurazione avvia due container:
-- **`spendify_app`** — l'applicazione web
-- **`spendify_ollama`** — il server LLM Ollama
+- **`spendifai_app`** — l'applicazione web
+- **`spendifai_ollama`** — il server LLM Ollama
 
 ### Step 1 — Clona il repository
 
 ```bash
-git clone https://github.com/drake69/spendify.git spendify
-cd spendify
+git clone https://github.com/drake69/spendify.git spendifai
+cd spendifai
 ```
 
 ### Step 2 — Prepara il file .env
 
 ```bash
 cp .env.example .env
-# I valori di default vanno bene — non è necessario modificare nulla
+# Nessuna modifica necessaria per l'installazione base
 ```
 
 ### Step 3 — (Opzionale) Abilita GPU NVIDIA
@@ -149,7 +288,7 @@ docker compose --profile ollama up -d
 
 ### Step 5 — Scarica il modello (una tantum)
 
-> **Nota:** se hai usato `install.sh` con AI locale, il download è già avviato in background dal container `ollama-init`. Controlla con: `docker compose --project-directory ~/spendify logs -f ollama-init`
+> **Nota:** se hai usato `install.sh` con AI locale, il download è già avviato in background dal container `ollama-init`. Controlla con: `docker compose --project-directory ~/spendifai logs -f ollama-init`
 
 ```bash
 # ~8 GB di download, qualche minuto di attesa
@@ -159,7 +298,7 @@ docker compose exec ollama ollama pull gemma3:12b
 # docker compose exec ollama ollama pull gemma3:4b
 ```
 
-> Il modello viene salvato nel volume Docker `spendify_ollama_models` e **persiste tra i riavvii**. Non serve riscaricarlo.
+> Il modello viene salvato nel volume Docker `spendifai_ollama_models` e **persiste tra i riavvii**. Non serve riscaricarlo.
 
 ### Step 6 — Configura il backend nell'app
 
@@ -181,7 +320,7 @@ docker compose exec ollama ollama list      # modelli scaricati
 
 ## 🪟 Windows — Docker con llama.cpp server
 
-Su Windows usiamo **llama.cpp server** come backend LLM perché funziona in Docker senza configurazioni GPU complesse ed è compatibile con l'API OpenAI (già supportata da Spendify).
+Su Windows usiamo **llama.cpp server** come backend LLM perché funziona in Docker senza configurazioni GPU complesse ed è compatibile con l'API OpenAI (già supportata da Spendif.ai).
 
 ### Prerequisiti Windows
 
@@ -193,8 +332,8 @@ Su Windows usiamo **llama.cpp server** come backend LLM perché funziona in Dock
 Apri PowerShell o Git Bash:
 
 ```powershell
-git clone https://github.com/drake69/spendify.git spendify
-cd spendify
+git clone https://github.com/drake69/spendify.git spendifai
+cd spendifai
 ```
 
 ### Step 2 — Scarica il modello LLM (una tantum)
@@ -255,7 +394,7 @@ docker compose ps                           # stato container
 1. Scarica **LM Studio**: https://lmstudio.ai
 2. Nella scheda **Discover** cerca e scarica `gemma-3-4b-it`
 3. Vai su **Local Server** → premi **Start Server** (porta `1234`)
-4. Avvia Spendify con Docker normale (senza profile):
+4. Avvia Spendif.ai con Docker normale (senza profile):
    ```powershell
    docker compose up -d
    ```
@@ -269,7 +408,7 @@ docker compose ps                           # stato container
 
 ## 💾 Backup e ripristino del database
 
-Il database è salvato nel volume Docker `spendify_data` e persiste tra i riavvii e gli aggiornamenti dell'app.
+Il database è salvato nel volume Docker `spendifai_data` e persiste tra i riavvii e gli aggiornamenti dell'app.
 
 Per backup, ripristino, spostamento su un altro computer e ispezione diretta → **[Guida database](database.md)**.
 
@@ -279,7 +418,8 @@ Per backup, ripristino, spostamento su un altro computer e ispezione diretta →
 
 | Scenario | Comando |
 |----------|---------|
-| Mac nativo | `uv run streamlit run app.py` |
+| Mac nativo | `./start.sh` |
+| Linux nativo | `./start.sh` |
 | Linux + Ollama Docker | `docker compose --profile ollama up -d` |
 | Windows + llama.cpp Docker | `docker compose --profile llama-cpp up -d` |
 | Windows + LM Studio esterno | `docker compose up -d` |
@@ -290,12 +430,13 @@ Per backup, ripristino, spostamento su un altro computer e ispezione diretta →
 
 **Il modello va riscaricato ad ogni avvio?**
 No. Viene salvato una volta sola:
+- llama.cpp (nativo) → `~/.spendifai/models/`
 - Ollama nativo → `~/.ollama/models/`
-- Ollama Docker → volume `spendify_ollama_models`
-- llama.cpp → cartella `./models/`
+- Ollama Docker → volume `spendifai_ollama_models`
+- llama.cpp Docker → cartella `./models/`
 
 **Posso cambiare modello dopo il primo avvio?**
-Sì. Vai in ⚙️ Impostazioni, cambia il nome del modello e salva. Per Ollama scarica prima il modello: `ollama pull <modello>` (nativo) o `docker compose exec ollama ollama pull <modello>` (Docker).
+Sì. Vai in ⚙️ Impostazioni e seleziona un modello diverso. Per llama.cpp scarica il nuovo GGUF in `~/.spendifai/models/`. Per Ollama: `ollama pull <modello>` (nativo) o `docker compose exec ollama ollama pull <modello>` (Docker).
 
 **Posso usare OpenAI o Anthropic invece di un LLM locale?**
 Sì. In ⚙️ Impostazioni seleziona `OpenAI` o `Anthropic` e inserisci la API key. Nessun container LLM necessario.
@@ -307,16 +448,16 @@ Sì:
 - LLM sull'host, app in Docker → `http://host.docker.internal:11434`
 
 **Posso fare il backup anche con l'installazione one-liner?**
-Sì. L'installazione one-liner usa lo stesso volume Docker `spendify_data`. → [Guida database](database.md)
+Sì. L'installazione one-liner usa lo stesso volume Docker `spendifai_data`. → [Guida database](database.md)
 
 **Posso spostare i dati su un altro computer?**
 Sì. → [Spostare il database](database.md#6--spostare-il-database-su-un-altro-computer)
 
-**Come disinstallo Spendify completamente?**
+**Come disinstallo Spendif.ai completamente?**
 Usa lo script di disinstallazione interattivo:
 ```bash
-curl -fsSL https://raw.githubusercontent.com/drake69/spendify/main/installer/uninstall.sh | bash
+curl -fsSL https://raw.githubusercontent.com/drake69/spendifai/main/installer/uninstall.sh | bash
 # Windows:
-# irm https://raw.githubusercontent.com/drake69/spendify/main/installer/uninstall.ps1 | iex
+# irm https://raw.githubusercontent.com/drake69/spendifai/main/installer/uninstall.ps1 | iex
 ```
-Lo script chiede separatamente se rimuovere: database, modelli Ollama, immagine llama.cpp + files GGUF, immagini Docker, cartella di installazione, e mostra le istruzioni per disinstallare Docker Desktop.
+Lo script chiede separatamente se rimuovere: database, modelli GGUF (`~/.spendifai/models/`), modelli Ollama, immagini Docker, cartella di installazione, e mostra le istruzioni per disinstallare Docker Desktop.

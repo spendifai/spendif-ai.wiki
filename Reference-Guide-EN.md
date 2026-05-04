@@ -1,4 +1,4 @@
-# Spendify — Reference Guide
+# Spendif.ai — Reference Guide
 
 > For detailed configuration of all parameters and LLM providers see **[developer_guide.en.md](developer_guide.en.md)** and the technical documentation in `documents/configurazione.en.md`.
 
@@ -10,13 +10,14 @@
 |---|---|
 | **Import** | Upload CSV/XLSX files, start the processing pipeline |
 | **Ledger** | Table view of all imported transactions |
-| **Modifiche massive** | Bulk operations: category, context, internal transfer, **deletion by filter** |
+| **Bulk Edit** | Bulk operations: category, context, internal transfer, **deletion by filter** |
 | **Analytics** | Aggregated charts and reports by period/account/category |
 | **Review** | Transactions with uncertain classification or requiring review |
-| **Regole** | Management of deterministic categorization rules |
-| **Tassonomia** | Customizable category/subcategory structure |
-| **Impostazioni** | LLM backend, API keys, date/amount formats, language |
-| **Check List** | Month × account pivot table: presence and quantity of transactions |
+| **Rules** | Management of deterministic categorization rules |
+| **Taxonomy** | Customizable category/subcategory structure |
+| **Settings** | LLM backend, API keys, date/amount formats, language |
+| **Checklist** | Month × account pivot table: presence and quantity of transactions |
+| **Assistant** | Adaptive support chatbot (RAG cloud/local or deterministic FAQ) |
 
 ---
 
@@ -55,10 +56,24 @@ On the **first import** of a file with an unknown format (header SHA256 not pres
 
 1. **Raw preview** — first 10 rows of the raw file (without preprocessing)
 2. **skip_rows selector** — how many rows to skip before the actual header
-3. **Editable schema fields** — document type, columns, sign convention
+3. **Editable schema fields** — document type, columns, sign convention:
+   - `signed_single` — single amount column with positive/negative values
+   - `debit_positive` — debits are positive, credits are negative
+   - `credit_negative` — credits are negative (card statements)
+   - `debit_credit_signed` — separate debit/credit columns, values already carry sign (debit negative, credit positive)
 4. **Parsed preview** — first 8 transactions with the current schema (live)
 
 After confirmation, the schema is saved with the `header_sha256` fingerprint. On re-import of the same format: immediate lookup, no LLM call, no UI.
+
+### Schema auto-invalidation
+
+If a cached schema (Flow 1) produces fewer than **10%** parseable transactions relative to the total file rows, it is considered broken (e.g. wrong `date_format`, stale column mapping). In this case the orchestrator:
+
+1. Deletes the invalid schema from the DB
+2. Retries with Flow 2 (LLM re-classification)
+3. If Flow 2 also fails, the import returns an error
+
+Additionally, on application startup a migration automatically purges orphan schemas (`document_schema` rows without `header_sha256`), which would be unreachable by the header-hash lookup path.
 
 ---
 
@@ -66,9 +81,9 @@ After confirmation, the schema is saved with the `header_sha256` fingerprint. On
 
 The category is assigned in the following order; the first match wins:
 
-1. **User rules** — defined in the Regole page (exact / contains / regex)
+1. **User rules** — defined in the Rules page (exact / contains / regex)
 2. **Static rules** — hardcoded patterns for common cases (stamp duties, F24, standard rents)
-3. **LLM** — the model configured in Impostazioni; receives the sanitized description
+3. **LLM** — the model configured in Settings; receives the sanitized description
 4. **Fallback** — category "Altro" if all previous steps fail
 
 The **subcategory is the source of truth**: if the LLM or a rule assigns a subcategory present in the taxonomy, the parent category is derived automatically.
@@ -98,7 +113,7 @@ Rules are evaluated in descending priority order (`priority` field, default 10).
 
 ## Card–Account Reconciliation (RF-03)
 
-When the bank charges the monthly credit card total to the current account, the individual card expenses and the cumulative debit on the account would be counted twice. Spendify resolves this automatically:
+When the bank charges the monthly credit card total to the current account, the individual card expenses and the cumulative debit on the account would be counted twice. Spendif.ai resolves this automatically:
 
 - Card transactions remain visible in the Ledger
 - The aggregated debit on the account is marked as an internal transfer (🔄) and excluded from totals
@@ -125,16 +140,30 @@ An internal transfer is a transfer between two of your own accounts (e.g., "Tran
 |---|---|---|---|
 | **Ollama** | Local (default) | Total — no data leaves your PC | Requires Ollama installed and model downloaded |
 | **llama.cpp** | Local (Docker container) | Total — no data leaves your PC | GGUF files in `models/`, URL `http://llama-cpp:8080/v1` |
-| **OpenAI** | Remote | PII redacted before sending | API key in Impostazioni |
-| **Claude** | Remote | PII redacted before sending | API key in Impostazioni |
+| **OpenAI** | Remote | PII redacted before sending | API key in Settings |
+| **Claude** | Remote | PII redacted before sending | API key in Settings |
 
-**Circuit breaker:** if the configured backend does not respond, Spendify automatically falls back to local Ollama. If Ollama is also offline, the transaction is imported with `to_review=True` and raw description.
+**Circuit breaker:** if the configured backend does not respond, Spendif.ai automatically falls back to local Ollama. If Ollama is also offline, the transaction is imported with `to_review=True` and raw description.
+
+---
+
+## Support chatbot
+
+Built-in chatbot on the **💬 Assistant** page. Three modes auto-selected from the configured LLM backend:
+
+| Mode | Required backend | How it works |
+|------|-----------------|--------------|
+| **RAG Cloud** | OpenAI / Claude / Compatible (with API key) | Semantic retrieval + cloud LLM generates answer |
+| **RAG Local** | Ollama / vLLM | Semantic retrieval + local LLM generates answer |
+| **FAQ Match** | llama.cpp or none | Deterministic TF-IDF match against pre-built FAQ |
+
+The knowledge base is in `chat_bot/knowledge/<lang>/` with FAQ (JSON/Markdown) and documents for RAG.
 
 ---
 
 ## PII Sanitization
 
-Before any call to a remote backend, Spendify redacts:
+Before any call to a remote backend, Spendif.ai redacts:
 
 | Data | Original example | After sanitization |
 |---|---|---|
@@ -147,11 +176,11 @@ Sanitization occurs in memory; the original data is never modified in the databa
 
 ---
 
-## Tassonomia
+## Taxonomy
 
 2-level structure: **Category → Subcategory**.
 
-- Editable from the Tassonomia page without restarting the app
+- Editable from the Taxonomy page without restarting the app
 - Default categories: Alimentari, Casa, Trasporti, Salute, Svago, Abbonamenti, Utenze, Istruzione, Lavoro, Finanza, Viaggi, Regali, Tasse, Altro + income categories
 - You can add custom subcategories without touching the code
 
@@ -186,9 +215,9 @@ Distinct from categorization rules. Used to replace unreadable raw descriptions 
 
 ---
 
-## Modifiche massive — dedicated page
+## Bulk Edit — dedicated page
 
-The **✏️ Modifiche massive** page collects all operations that act on multiple transactions simultaneously.
+The **✏️ Bulk Edit** page collects all operations that act on multiple transactions simultaneously.
 
 ### Sections 1–3: operations on a reference transaction
 
@@ -221,9 +250,9 @@ Allows bulk deletion of transactions selected via combinable filters:
 
 ---
 
-## Check List — dedicated page
+## Checklist — dedicated page
 
-The **✅ Check List** page shows a **month × account** pivot table with the number of transactions present for each combination.
+The **✅ Checklist** page shows a **month × account** pivot table with the number of transactions present for each combination.
 
 ### Layout
 
@@ -338,10 +367,10 @@ The FastAPI layer (`api/`) exposes the same ledger features over HTTP/JSON — i
 
 ```bash
 # Docker one-liner install (Mac/Linux)
-curl -fsSL https://raw.githubusercontent.com/drake69/spendify/main/installer/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/drake69/spendifai/main/installer/install.sh | bash
 
 # Docker one-liner install (Windows PowerShell)
-# irm https://raw.githubusercontent.com/drake69/spendify/main/installer/install.ps1 | iex
+# irm https://raw.githubusercontent.com/drake69/spendifai/main/installer/install.ps1 | iex
 
 # Development start (build from source)
 uv run streamlit run app.py
